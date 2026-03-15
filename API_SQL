@@ -1,0 +1,55 @@
+using Microsoft.AspNetCore.Mvc;
+using MySql.Data.MySqlClient;
+
+[ApiController]
+[Route("api/[controller]")]
+public class TrackController : ControllerBase
+{
+    [HttpPost("upload")]
+    public async Task<IActionResult> UploadTrack(IFormFile track, [FromForm] string userId)
+    {
+        if (track == null || track.Length == 0)
+            return BadRequest(new { success = false, message = "Файл не загружен" });
+
+        if (!track.FileName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) //StringComparison.OrdinalIgnoreCase - считывание без учета регистра, для проверки формата
+            return BadRequest(new { success = false, message = "Только MP3 файлы разрешены" });
+
+        if (track.Length > 10 * 1024 * 1024)
+            return BadRequest(new { success = false, message = "Файл слишком большой. Максимум 10MB" });
+
+        try
+        {
+            var fileName = $"{Guid.NewGuid()}.mp3";
+            var filePath = Path.Combine("uploads", fileName);
+            
+            using (var stream = new FileStream(filePath, FileMode.Create))
+            {
+                await track.CopyToAsync(stream);
+            }
+
+            string connectionString = ""; //сюда вставить строку для подключения
+            
+            var trackId = Guid.NewGuid().ToString();
+            
+            using (var connection = new MySqlConnection(connectionString))
+            {
+                await connection.OpenAsync();
+                
+                var sql = @"INSERT INTO tracks (id) //я забыл какие у нас листы есть, поэтому только ID, допишу
+                           VALUES (@id)";
+                
+                using (var cmd = new MySqlCommand(sql, connection))
+                {
+                    cmd.Parameters.AddWithValue("@id", trackId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+            }
+
+            return Ok(new { success = true, message = "Трек загружен" });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { success = false, message = "Ошибка: " + ex.Message });
+        }
+    }
+}
